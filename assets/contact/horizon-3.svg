@@ -1,0 +1,6 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="1449.6" height="342" viewBox="0 0 1449.6 342" fill="none" xmlns="http://www.w3.org/2000/svg">
+<mask id="stroke0_0_7" fill="white">
+<path d="M1449.6 171C1449.6 265.441 1125.1 342 724.8 342C324.504 342 0 265.441 0 171C0 76.5593 324.504 0 724.8 0C1125.1 0 1449.6 76.5593 1449.6 171Z"/>
+</mask>
+<ellipse id="Digital horizon / 3" opacity="0.6" cx="724.8" cy="171" rx="724.8" ry="171" stroke-width="2" stroke="#153249" mask="url(#stroke0_0_7)"/>
+</svg>
