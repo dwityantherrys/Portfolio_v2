@@ -387,6 +387,48 @@
     else window.addEventListener("resize", fit);
   }
 
+  /* ---------------- Scroll reveal (slide up + fade in) ---------------- */
+  function initReveal() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
+    const isContainer = (el) =>
+      el.children.length > 1 &&
+      (/grid|steps|chips|list|row|cards/.test(el.className) || ["UL", "OL"].includes(el.tagName));
+    const targets = [];
+    const collect = (parent) => {
+      Array.from(parent.children).forEach((el) => {
+        if (el.matches("script, style, template, dialog, [hidden]")) return;
+        if (isContainer(el)) Array.from(el.children).forEach((c, i) => targets.push([c, i]));
+        else targets.push([el, 0]);
+      });
+    };
+    $$("main .section > .wrap, .section:not(.hero) > .wrap").forEach(collect);
+    $$("footer .wrap, .site-footer .wrap").forEach(collect);
+    const seen = new Set();
+    targets.forEach(([el, i]) => {
+      if (seen.has(el)) return; seen.add(el);
+      el.classList.add("reveal");
+      if (el.classList.contains("film")) el.classList.add("reveal--fade"); // keep the film frame steady for the scroll assist
+      el.style.setProperty("--reveal-delay", `${Math.min(i, 5) * 90}ms`);
+    });
+    const done = (el) => {
+      el.addEventListener("transitionend", function end(e) {
+        if (e.target !== el || e.propertyName !== "opacity") return;
+        el.removeEventListener("transitionend", end);
+        el.classList.remove("reveal", "reveal--fade", "is-revealed"); // hand transitions back to the component
+        el.style.removeProperty("--reveal-delay");
+      });
+    };
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        if (!en.isIntersecting) return;
+        io.unobserve(en.target);
+        done(en.target);
+        en.target.classList.add("is-revealed");
+      });
+    }, { rootMargin: "0px 0px -12% 0px", threshold: 0.08 });
+    seen.forEach((el) => io.observe(el));
+  }
+
   /* ---------------- Active nav link ---------------- */
   function initNavSpy() {
     const links = $$(".site-nav__links a[data-nav]");
@@ -414,6 +456,7 @@
   renderToolkit();
   initCore();
   initNavSpy();
+  initReveal();
   $$("dialog").forEach(wireDialog);
 
   document.addEventListener("click", (e) => {

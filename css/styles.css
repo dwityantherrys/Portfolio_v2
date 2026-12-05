@@ -730,3 +730,13 @@ html.has-modal { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .film__start, .film__controls, .film__frame { transition: none; }
 }
+
+/* ---------------- Scroll reveal ---------------- */
+.reveal {
+  opacity: 0; translate: 0 36px;
+  transition: opacity 700ms ease var(--reveal-delay, 0ms), translate 900ms var(--ease-out) var(--reveal-delay, 0ms) !important;
+  will-change: opacity, translate;
+}
+.reveal--fade { translate: none; }
+.reveal.is-revealed { opacity: 1; translate: 0 0; }
+@media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; translate: none; transition: none !important; } }
