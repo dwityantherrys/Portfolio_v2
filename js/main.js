@@ -146,7 +146,7 @@
             <p class="project__tags">${p.tags.map(esc).join("  /  ")}</p>
             <button class="project__cta" type="button" data-open-project="${p.id}" aria-haspopup="dialog">${esc(p.cta)}  ↗</button>
           </div>
-        </article>`;
+        </article>${p.film ? filmMarkup(p) : ""}`;
     }).join("");
     $$("[data-gallery]", grid).forEach(initGallery);
     $$(".project", grid).forEach((card) => {
@@ -155,6 +155,123 @@
         openProject(card.dataset.project, card);
       });
     });
+  }
+
+  /* ---------------- Showcase film (after the CASSI card) ---------------- */
+  function filmMarkup(p) {
+    const f = p.film;
+    return `
+        <section class="film" id="${esc(p.id)}-film" aria-label="${esc(f.title)}">
+          <div class="film__head">
+            <p class="film__kicker">${esc(f.kicker)}</p>
+            <p class="film__meta">${esc(f.meta)}</p>
+          </div>
+          <div class="film__frame">
+            <video class="film__video" playsinline preload="none" poster="${esc(f.poster)}" aria-label="${esc(f.title)}">
+              <source src="${esc(f.src)}" type="video/mp4" />
+            </video>
+            <button class="film__start" type="button" data-film-play><span aria-hidden="true">▶</span> PLAY FILM</button>
+            <div class="film__bar" aria-hidden="true"><span class="film__progress"></span></div>
+            <div class="film__controls">
+              <button class="film__btn" type="button" data-film-toggle aria-label="Pause film">❚❚</button>
+              <button class="film__btn" type="button" data-film-sound aria-label="Turn sound on">SOUND OFF</button>
+              <span class="film__time" aria-hidden="true">00:00</span>
+              <button class="film__btn film__btn--skip" type="button" data-film-skip>SKIP&nbsp;&nbsp;↓</button>
+            </div>
+            <div class="film__end" hidden>
+              <p class="film__end-title">${esc(f.endTitle)}</p>
+              <div class="film__end-actions">
+                <button class="btn btn--primary" type="button" data-film-continue>CONTINUE&nbsp;&nbsp;↓</button>
+                <button class="btn btn--secondary" type="button" data-film-replay>REPLAY&nbsp;&nbsp;↺</button>
+              </div>
+            </div>
+          </div>
+        </section>`;
+  }
+
+  function initFilm(root) {
+    const video = $(".film__video", root), frame = $(".film__frame", root);
+    const startBtn = $("[data-film-play]", root), toggleBtn = $("[data-film-toggle]", root), soundBtn = $("[data-film-sound]", root);
+    const bar = $(".film__progress", root), time = $(".film__time", root), end = $(".film__end", root);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let assisted = false, dismissed = false, lastY = window.scrollY, dirDown = true, assisting = false;
+
+    const nextTarget = () => {
+      let n = root.nextElementSibling;
+      return n || root.closest(".section").nextElementSibling;
+    };
+    const scrollToEl = (el, block = "start") => el && el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block });
+    // Center the frame in the viewport (below the fixed nav when it doesn't fit)
+    function center() {
+      const r = frame.getBoundingClientRect();
+      const navOff = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      const room = window.innerHeight - navOff;
+      const top = r.height < room ? window.scrollY + r.top - navOff - (room - r.height) / 2 : window.scrollY + r.top - navOff - 8;
+      assisting = true;
+      window.scrollTo({ top: Math.max(0, top), behavior: reduce ? "auto" : "smooth" });
+      setTimeout(() => { assisting = false; }, reduce ? 50 : 750);
+    }
+    function setSound(on) {
+      video.muted = !on;
+      soundBtn.textContent = on ? "SOUND ON" : "SOUND OFF";
+      soundBtn.setAttribute("aria-label", on ? "Mute film" : "Turn sound on");
+      soundBtn.classList.toggle("is-on", on);
+    }
+    async function play() {
+      if (!video.paused || dismissed || !end.hidden) return;
+      if (video.preload === "none") { video.preload = "auto"; video.load(); }
+      // Sound is only allowed after the visitor has interacted with the page
+      const canSound = navigator.userActivation ? navigator.userActivation.hasBeenActive : false;
+      setSound(canSound);
+      try { await video.play(); }
+      catch (e) { setSound(false); try { await video.play(); } catch (e2) { root.classList.remove("is-playing"); } }
+    }
+    const fmt = (s) => `${pad(Math.floor(s / 60))}:${pad(Math.floor(s % 60))}`;
+
+    video.addEventListener("play", () => { root.classList.add("is-playing", "is-started"); toggleBtn.textContent = "❚❚"; toggleBtn.setAttribute("aria-label", "Pause film"); });
+    video.addEventListener("pause", () => { root.classList.remove("is-playing"); toggleBtn.textContent = "▶"; toggleBtn.setAttribute("aria-label", "Play film"); });
+    video.addEventListener("timeupdate", () => {
+      const d = video.duration || 0;
+      bar.style.transform = `scaleX(${d ? video.currentTime / d : 0})`;
+      time.textContent = `${fmt(video.currentTime)} / ${fmt(d)}`;
+    });
+    video.addEventListener("ended", () => { end.hidden = false; root.classList.add("is-ended"); $("[data-film-continue]", root).focus({ preventScroll: true }); });
+
+    startBtn.addEventListener("click", () => {
+      dismissed = false; if (video.preload === "none") video.preload = "auto";
+      setSound(true); video.play().catch(() => { setSound(false); video.play().catch(() => {}); });
+    });
+    toggleBtn.addEventListener("click", () => { if (video.paused) { dismissed = false; video.play().catch(() => {}); } else video.pause(); });
+    soundBtn.addEventListener("click", () => setSound(video.muted));
+    video.addEventListener("click", () => toggleBtn.click());
+    $("[data-film-skip]", root).addEventListener("click", () => { dismissed = true; video.pause(); scrollToEl(nextTarget()); });
+    $("[data-film-continue]", root).addEventListener("click", () => { dismissed = true; scrollToEl(nextTarget()); });
+    $("[data-film-replay]", root).addEventListener("click", () => {
+      end.hidden = true; root.classList.remove("is-ended"); dismissed = false; video.currentTime = 0; setSound(true); video.play().catch(() => { setSound(false); video.play(); });
+    });
+
+    // While the assist glides the frame into place, hold back extra wheel/touch input so it doesn't overshoot
+    const hold = (e) => { if (assisting) e.preventDefault(); };
+    window.addEventListener("wheel", hold, { passive: false });
+    window.addEventListener("touchmove", hold, { passive: false });
+    window.addEventListener("scroll", () => { const y = window.scrollY; if (Math.abs(y - lastY) > 2) dirDown = y > lastY; lastY = y; }, { passive: true });
+
+    if (!("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        const r = en.intersectionRatio;
+        if (!en.isIntersecting) {                       // left the viewport: reset for the next visit
+          assisted = false; dismissed = false;
+          if (!video.paused) video.pause();
+          return;
+        }
+        // Scroll assist: coming down into the film, glide it to the center once
+        if (!assisted && dirDown && !assisting && r >= 0.2 && r < 0.85) { assisted = true; center(); }
+        if (r >= 0.6 && !reduce) play();
+        if (r < 0.35 && !video.paused) video.pause();
+      });
+    }, { threshold: [0, 0.2, 0.35, 0.6, 0.85, 1] });
+    io.observe(frame);
   }
 
   /* ---------------- Dialog helpers ---------------- */
@@ -293,6 +410,7 @@
 
   /* ---------------- Boot ---------------- */
   renderProjects();
+  $$(".film").forEach(initFilm);
   renderToolkit();
   initCore();
   initNavSpy();

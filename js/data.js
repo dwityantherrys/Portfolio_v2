@@ -15,6 +15,14 @@ const PROJECTS = [
       "An enterprise AI chatbot connecting local LLMs, ERP systems and dashboards to make company information easier to access.",
     tags: ["AI", "RAG", "CHATBOT", "BUSINESS INTEGRATION"],
     cta: "EXPLORE PROJECT",
+    film: {
+      title: "CASSI — showcase film",
+      kicker: "01 / CASSI · SHOWCASE FILM",
+      meta: "00:59 · DECISION ENGINE, PIPELINE & CONTEXT MEMORY",
+      src: "assets/CASSI/cassi-film.mp4",
+      poster: "assets/CASSI/cassi-film-poster.jpg",
+      endTitle: "That's CASSI — connected to the ERP, grounded in product knowledge.",
+    },
     gallery: {
       label: "DASHBOARD / SCREENSHOTS",
       short: "CASSI",
