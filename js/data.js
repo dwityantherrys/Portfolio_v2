@@ -6,6 +6,7 @@ const LINKEDIN_URL = "https://www.linkedin.com/in/dwityantherrysbektiutomo";
 const PROJECTS = [
   {
     id: "cassi",
+    category: "ai",
     number: "01",
     layout: "feature",
     kicker: "01 / AI × BUSINESS SYSTEMS",
@@ -51,6 +52,7 @@ const PROJECTS = [
   },
   {
     id: "bi-reporting",
+    category: "data",
     number: "02",
     layout: "half",
     detailKicker: "SELECTED PROJECT / 02",
@@ -85,6 +87,7 @@ const PROJECTS = [
   },
   {
     id: "po-spk",
+    category: "workflow",
     number: "03",
     layout: "half",
     detailKicker: "SELECTED PROJECT / 03",
@@ -118,6 +121,7 @@ const PROJECTS = [
   },
   {
     id: "expense",
+    category: "workflow",
     number: "04",
     layout: "half",
     detailKicker: "SELECTED PROJECT / 04",
@@ -142,6 +146,7 @@ const PROJECTS = [
   },
   {
     id: "communication",
+    category: "workflow",
     number: "05",
     layout: "half",
     detailKicker: "SELECTED PROJECT / 05",
@@ -166,6 +171,7 @@ const PROJECTS = [
   },
   {
     id: "automation",
+    category: "ai",
     number: "06",
     layout: "wide",
     detailKicker: "ENGINEERING COLLECTION",

@@ -4,8 +4,20 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const pad = (n) => String(n).padStart(2, "0");
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const part = (v, from, to) => clamp((v - from) / (to - from));
+  const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
   const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const root = document.documentElement;
+
+  /* ---------------- Smooth scroll (Lenis, as on ndoghstudio.com) ---------------- */
+  const navOffset = () => -($("#site-nav")?.offsetHeight || 76) - 8;
+  const lenis = window.Lenis && !calm ? new window.Lenis({ lerp: 0.1, anchors: { offset: navOffset() } }) : null;
+  window.dbuLenis = lenis;
+  const scrollToY = (y, opts = {}) => (lenis ? lenis.scrollTo(y, { duration: 1.1, ...opts }) : window.scrollTo({ top: y, behavior: calm ? "auto" : "smooth" }));
+  const scrollToEl = (el) => el && scrollToY(el.getBoundingClientRect().top + window.scrollY + navOffset());
 
   /* ---------------- Screenshot gallery ---------------- */
   function galleryMarkup(project) {
@@ -15,18 +27,11 @@
     const slides = gallery.slides
       .map((s, i) => {
         const n = pad(i + 1);
-        const inner = s.image
-          ? `<img src="${esc(encodeURI(s.image))}" alt="${esc(project.title)} — ${esc(s.name)}" loading="lazy" />`
-          : `<p class="slide__label">SCREENSHOT ${n} / ${esc(gallery.short)}</p>
-             <span class="slide__frame" aria-hidden="true"></span>
-             <p class="slide__title">${esc(s.name)} screenshot</p>
-             <p class="slide__sub">Your approved project screenshot goes here</p>
-             <p class="slide__slot">IMAGE SLOT / 16:9 · NO PRODUCTION IMAGE ADDED</p>`;
-        return `<div class="slide${s.image ? " slide--image" : ""}" role="group" aria-roledescription="slide" aria-label="${n} of ${pad(total)}: ${esc(s.name)}">${inner}</div>`;
+        return `<div class="slide slide--image" role="group" aria-roledescription="slide" aria-label="${n} of ${pad(total)}: ${esc(s.name)}"><img src="${esc(encodeURI(s.image))}" alt="${esc(project.title)} — ${esc(s.name)}" loading="lazy" /></div>`;
       })
       .join("");
     const dots = gallery.slides
-      .map((s, i) => `<button class="gallery__dot" type="button" data-go="${i}" aria-label="Show screenshot ${i + 1}: ${esc(s.name)}">○</button>`)
+      .map((s, i) => `<button class="gallery__dot" type="button" data-go="${i}" aria-label="Show screenshot ${i + 1}: ${esc(s.name)}">${i + 1}</button>`)
       .join("");
     return `
       <div class="gallery" data-gallery aria-roledescription="carousel" aria-label="${esc(project.title)} screenshots">
@@ -56,21 +61,17 @@
     const total = slides.length;
     let index = 0;
 
-    const render = (offsetPx = 0) => {
-      track.style.transform = `translateX(calc(${-index} * (100% + 16px) + ${offsetPx}px))`;
-      dots.forEach((d, i) => {
-        const on = i === index;
-        d.setAttribute("aria-current", on ? "true" : "false");
-        d.textContent = on ? "●" : "○";
-      });
-      slides.forEach((s, i) => s.setAttribute("aria-hidden", i === index ? "false" : "true"));
-      current.textContent = pad(index + 1);
-      fitHeight();
-    };
     // Match the viewport height to the visible slide so each image shows in full
     const fitHeight = () => {
       const h = slides[index] && slides[index].offsetHeight;
       if (h) viewport.style.height = `${h + viewport.offsetHeight - viewport.clientHeight}px`;
+    };
+    const render = (offsetPx = 0) => {
+      track.style.transform = `translateX(calc(${-index} * (100% + 16px) + ${offsetPx}px))`;
+      dots.forEach((d, i) => d.setAttribute("aria-current", i === index ? "true" : "false"));
+      slides.forEach((s, i) => s.setAttribute("aria-hidden", i === index ? "false" : "true"));
+      current.textContent = pad(index + 1);
+      fitHeight();
     };
     if ("ResizeObserver" in window) {
       const ro = new ResizeObserver(fitHeight);
@@ -79,10 +80,7 @@
       $$("img", root).forEach((img) => img.addEventListener("load", fitHeight));
       window.addEventListener("resize", fitHeight);
     }
-    const go = (i) => {
-      index = (i + total) % total;
-      render();
-    };
+    const go = (i) => { index = (i + total) % total; render(); };
 
     root.addEventListener("click", (e) => {
       const btn = e.target.closest("button");
@@ -131,20 +129,35 @@
   }
 
   /* ---------------- Project cards ---------------- */
+  // Projects without screenshots show their architecture flow instead.
+  function schemaMarkup(p) {
+    const steps = p.detail.architecture;
+    return `<div class="schema">
+        <p class="schema__label">ARCHITECTURE / CONCEPT</p>
+        <div class="schema__flow">${steps
+          .map((s, i) => `<span class="schema__node">${esc(s)}</span>${i < steps.length - 1 ? '<span class="schema__arrow" aria-hidden="true">→</span>' : ""}`)
+          .join("")}</div>
+      </div>`;
+  }
+
   function renderProjects() {
     const grid = $("#project-grid");
     if (!grid) return;
     grid.innerHTML = PROJECTS.map((p) => {
-      const kicker = p.kicker ? `<p class="project__kicker">${esc(p.kicker)}</p>` : "";
+      const kicker = p.kicker ? `<p class="project__kicker" data-b="type">${esc(p.kicker)}</p>` : "";
+      const media = p.gallery ? galleryMarkup(p) : schemaMarkup(p);
       return `
-        <article class="project project--${p.layout}${p.gallery ? "" : " project--no-gallery"}" data-project="${p.id}" aria-labelledby="pt-${p.id}">
-          ${galleryMarkup(p)}
+        <article class="project project--${p.layout}" data-project="${p.id}" data-cat="${p.category}" aria-labelledby="pt-${p.id}" data-unit>
+          <div class="project__media" data-b="media" data-b-label="${p.gallery ? "gallery" : "schema"}.${p.id}">${media}</div>
           <div class="project__body">
-            ${kicker}
-            <h3 class="project__title" id="pt-${p.id}">${esc(p.title)}</h3>
-            <p class="project__summary">${esc(p.summary)}</p>
-            <p class="project__tags">${p.tags.map(esc).join("  /  ")}</p>
-            <button class="project__cta" type="button" data-open-project="${p.id}" aria-haspopup="dialog">${esc(p.cta)}  ↗</button>
+            <span class="project__num" data-b="type" aria-hidden="true">${esc(p.number)}</span>
+            <div class="project__info">
+              ${kicker}
+              <h3 class="project__title" id="pt-${p.id}" data-b="type">${esc(p.title)}</h3>
+              <p class="project__summary" data-b="text">${esc(p.summary)}</p>
+              <p class="project__tags" data-b="text">${p.tags.map(esc).join("  /  ")}</p>
+              <button class="project__cta" type="button" data-open-project="${p.id}" aria-haspopup="dialog" data-b="pop">${esc(p.cta)}  ↗</button>
+            </div>
           </div>
         </article>${p.film ? filmMarkup(p) : ""}`;
     }).join("");
@@ -157,16 +170,45 @@
     });
   }
 
+  /* ---------------- Project filter ---------------- */
+  function initFilters() {
+    const bar = $(".filters");
+    const grid = $("#project-grid");
+    if (!bar || !grid) return;
+    bar.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-filter]");
+      if (!btn) return;
+      const f = btn.dataset.filter;
+      $$("[data-filter]", bar).forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      grid.classList.toggle("is-filtered", f !== "all");
+      $$(".project", grid).forEach((card) => {
+        const show = f === "all" || card.dataset.cat === f;
+        card.hidden = !show;
+        const film = card.nextElementSibling;
+        if (film && film.classList.contains("film")) {
+          film.hidden = !show;
+          const v = $("video", film);
+          if (!show && v && !v.paused) v.pause();
+        }
+      });
+      document.dispatchEvent(new CustomEvent("dbu:layout"));
+    });
+  }
+
   /* ---------------- Showcase film (after the CASSI card) ---------------- */
   function filmMarkup(p) {
     const f = p.film;
     return `
-        <section class="film" id="${esc(p.id)}-film" aria-label="${esc(f.title)}">
+        <section class="film" id="${esc(p.id)}-film" aria-label="${esc(f.title)}" data-unit>
           <div class="film__head">
-            <p class="film__kicker">${esc(f.kicker)}</p>
-            <p class="film__meta">${esc(f.meta)}</p>
+            <p class="film__kicker" data-b="type">${esc(f.kicker)}</p>
+            <p class="film__meta" data-b="type">${esc(f.meta)}</p>
           </div>
-          <div class="film__frame">
+          <div class="film__frame" data-b="media" data-b-label="video.cassi">
             <video class="film__video" playsinline preload="none" poster="${esc(f.poster)}" aria-label="${esc(f.title)}">
               <source src="${esc(f.src)}" type="video/mp4" />
             </video>
@@ -182,7 +224,7 @@
               <p class="film__end-title">${esc(f.endTitle)}</p>
               <div class="film__end-actions">
                 <button class="btn btn--primary" type="button" data-film-continue>CONTINUE&nbsp;&nbsp;↓</button>
-                <button class="btn btn--secondary" type="button" data-film-replay>REPLAY&nbsp;&nbsp;↺</button>
+                <button class="btn btn--ghost" type="button" data-film-replay>REPLAY&nbsp;&nbsp;↺</button>
               </div>
             </div>
           </div>
@@ -193,23 +235,22 @@
     const video = $(".film__video", root), frame = $(".film__frame", root);
     const startBtn = $("[data-film-play]", root), toggleBtn = $("[data-film-toggle]", root), soundBtn = $("[data-film-sound]", root);
     const bar = $(".film__progress", root), time = $(".film__time", root), end = $(".film__end", root);
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let assisted = false, dismissed = false, lastY = window.scrollY, dirDown = true, assisting = false;
 
     const nextTarget = () => {
       let n = root.nextElementSibling;
+      while (n && n.hidden) n = n.nextElementSibling;
       return n || root.closest(".section").nextElementSibling;
     };
-    const scrollToEl = (el, block = "start") => el && el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block });
     // Center the frame in the viewport (below the fixed nav when it doesn't fit)
     function center() {
       const r = frame.getBoundingClientRect();
-      const navOff = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      const navOff = $("#site-nav").offsetHeight;
       const room = window.innerHeight - navOff;
       const top = r.height < room ? window.scrollY + r.top - navOff - (room - r.height) / 2 : window.scrollY + r.top - navOff - 8;
       assisting = true;
-      window.scrollTo({ top: Math.max(0, top), behavior: reduce ? "auto" : "smooth" });
-      setTimeout(() => { assisting = false; }, reduce ? 50 : 750);
+      scrollToY(Math.max(0, top), { lock: true, duration: 0.9 });
+      setTimeout(() => { assisting = false; }, calm ? 50 : 950);
     }
     function setSound(on) {
       video.muted = !on;
@@ -250,10 +291,6 @@
       end.hidden = true; root.classList.remove("is-ended"); dismissed = false; video.currentTime = 0; setSound(true); video.play().catch(() => { setSound(false); video.play(); });
     });
 
-    // While the assist glides the frame into place, hold back extra wheel/touch input so it doesn't overshoot
-    const hold = (e) => { if (assisting) e.preventDefault(); };
-    window.addEventListener("wheel", hold, { passive: false });
-    window.addEventListener("touchmove", hold, { passive: false });
     window.addEventListener("scroll", () => { const y = window.scrollY; if (Math.abs(y - lastY) > 2) dirDown = y > lastY; lastY = y; }, { passive: true });
 
     if (!("IntersectionObserver" in window)) return;
@@ -265,9 +302,9 @@
           if (!video.paused) video.pause();
           return;
         }
-        // Scroll assist: coming down into the film, glide it to the center once
-        if (!assisted && dirDown && !assisting && r >= 0.2 && r < 0.85) { assisted = true; center(); }
-        if (r >= 0.6 && !reduce) play();
+        // Scroll assist: coming down into the film, glide it to the center once (after the agents built it)
+        if (!assisted && dirDown && !assisting && r >= 0.2 && r < 0.85 && frame.classList.contains("b-done")) { assisted = true; center(); }
+        if (r >= 0.6 && !calm) play();
         if (r < 0.35 && !video.paused) video.pause();
       });
     }, { threshold: [0, 0.2, 0.35, 0.6, 0.85, 1] });
@@ -281,11 +318,13 @@
     $$("dialog[open]").forEach((d) => d !== dialog && d.close());
     lastTrigger = trigger || document.activeElement;
     if (!dialog.open) dialog.showModal();
-    document.documentElement.classList.add("has-modal");
+    root.classList.add("has-modal");
+    if (lenis) lenis.stop();
   }
   function wireDialog(dialog) {
+    dialog.setAttribute("data-lenis-prevent", "");
     dialog.addEventListener("click", (e) => {
-      if (e.target === dialog) {
+      if (e.target === dialog && !dialog.classList.contains("menu")) {
         // Only a click outside the dialog box is a backdrop click
         const r = dialog.getBoundingClientRect();
         const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
@@ -294,14 +333,17 @@
       if (e.target.closest("[data-close]")) dialog.close();
     });
     dialog.addEventListener("close", () => {
-      if (!$("dialog[open]")) document.documentElement.classList.remove("has-modal");
+      if (!$("dialog[open]")) { root.classList.remove("has-modal"); if (lenis) lenis.start(); }
       if (lastTrigger && document.contains(lastTrigger)) lastTrigger.focus({ preventScroll: true });
     });
     // In-page links inside a dialog: close, then scroll
     $$('a[href^="#"]', dialog).forEach((a) =>
-      a.addEventListener("click", () => {
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
         lastTrigger = null;
         dialog.close();
+        const to = document.querySelector(a.getAttribute("href"));
+        requestAnimationFrame(() => (a.getAttribute("href") === "#top" ? scrollToY(0) : scrollToEl(to)));
       })
     );
   }
@@ -349,13 +391,13 @@
     if (!grid) return;
     grid.innerHTML = CAPABILITIES.map(
       (c, i) => `
-      <article class="capability" data-capability="${i}">
-        <p class="capability__kicker">${pad(i + 1)}  /  ${esc(c.title)}</p>
-        <div class="capability__line" aria-hidden="true"></div>
+      <article class="capability" data-capability="${i}" data-unit>
+        <p class="capability__kicker" data-b="type"><b>${pad(i + 1)}</b>TOOLKIT</p>
+        <h3 class="capability__title" data-b="type">${esc(c.title)}</h3>
         <div class="capability__nodes">
-          ${c.items.map(([name]) => `<button class="tech-node" type="button" data-capability-open="${i}">${esc(name)}</button>`).join("")}
+          ${c.items.map(([name]) => `<button class="tech-node" type="button" data-capability-open="${i}" data-b="pop">${esc(name)}</button>`).join("")}
         </div>
-        <button class="capability__explore" type="button" data-capability-open="${i}" aria-haspopup="dialog">EXPLORE CAPABILITY  ↗</button>
+        <button class="capability__explore" type="button" data-capability-open="${i}" aria-haspopup="dialog" data-b="pop">EXPLORE CAPABILITY  ↗</button>
       </article>`
     ).join("");
     grid.addEventListener("click", (e) => {
@@ -377,61 +419,25 @@
     openDialog(dialog, trigger);
   }
 
-  /* ---------------- Hero sculpture scaling ---------------- */
-  function initCore() {
-    const stage = $(".core-stage");
-    if (!stage) return;
-    const fit = () => stage.style.setProperty("--k", (stage.clientWidth / 680).toFixed(4));
-    fit();
-    if ("ResizeObserver" in window) new ResizeObserver(fit).observe(stage);
-    else window.addEventListener("resize", fit);
-  }
-
-  /* ---------------- Scroll reveal (slide up + fade in) ---------------- */
-  function initReveal() {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
-    const isContainer = (el) =>
-      el.children.length > 1 &&
-      (/grid|steps|chips|list|row|cards/.test(el.className) || ["UL", "OL"].includes(el.tagName));
-    const targets = [];
-    const collect = (parent) => {
-      Array.from(parent.children).forEach((el) => {
-        if (el.matches("script, style, template, dialog, [hidden]")) return;
-        if (isContainer(el)) Array.from(el.children).forEach((c, i) => targets.push([c, i]));
-        else targets.push([el, 0]);
-      });
+  /* ---------------- Header: solid after the hero, hides while scrolling down ---------------- */
+  function initNav() {
+    const nav = $("#site-nav");
+    let from = 0;
+    const onScroll = () => {
+      const y = window.scrollY, vh = window.innerHeight;
+      nav.classList.toggle("is-scrolled", y > 40);
+      if (root.classList.contains("has-modal")) return;
+      if (y < vh * 0.6 || y < from - 12) { nav.classList.remove("is-hidden"); from = y; }
+      else if (y > from + 80) { nav.classList.add("is-hidden"); from = y; }
+      else if (nav.classList.contains("is-hidden") ? y > from : y < from) from = y;
     };
-    $$("main .section > .wrap, .section:not(.hero) > .wrap").forEach(collect);
-    $$("footer .wrap, .site-footer .wrap").forEach(collect);
-    const seen = new Set();
-    targets.forEach(([el, i]) => {
-      if (seen.has(el)) return; seen.add(el);
-      el.classList.add("reveal");
-      if (el.classList.contains("film")) el.classList.add("reveal--fade"); // keep the film frame steady for the scroll assist
-      el.style.setProperty("--reveal-delay", `${Math.min(i, 5) * 90}ms`);
-    });
-    const done = (el) => {
-      el.addEventListener("transitionend", function end(e) {
-        if (e.target !== el || e.propertyName !== "opacity") return;
-        el.removeEventListener("transitionend", end);
-        el.classList.remove("reveal", "reveal--fade", "is-revealed"); // hand transitions back to the component
-        el.style.removeProperty("--reveal-delay");
-      });
-    };
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((en) => {
-        if (!en.isIntersecting) return;
-        io.unobserve(en.target);
-        done(en.target);
-        en.target.classList.add("is-revealed");
-      });
-    }, { rootMargin: "0px 0px -12% 0px", threshold: 0.08 });
-    seen.forEach((el) => io.observe(el));
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
   }
 
   /* ---------------- Active nav link ---------------- */
   function initNavSpy() {
-    const links = $$(".site-nav__links a[data-nav]");
+    const links = $$(".nav__links a[data-nav]");
     const map = { top: "top", about: "about", experience: "experience", projects: "projects", "more-projects": "projects", skills: "skills", ai: "skills", process: "skills", lab: "skills", education: "about", contact: "contact" };
     const sections = Object.keys(map).map((id) => document.getElementById(id)).filter(Boolean);
     if (!("IntersectionObserver" in window)) return;
@@ -450,13 +456,79 @@
     sections.forEach((s) => io.observe(s));
   }
 
+  /* ---------------- Scroll scenes (adapted from ndoghstudio.com) ---------------- */
+  // WORK letters spread apart as the section scrolls in.
+  function initSpread() {
+    const el = $("[data-spread]");
+    if (!el) return null;
+    const letters = $$("i", el);
+    let top = 0, h = 0, go = [];
+    return {
+      measure() {
+        top = el.getBoundingClientRect().top + window.scrollY; h = el.offsetHeight;
+        const w = letters.map((l) => l.offsetWidth);
+        const free = el.clientWidth - parseFloat(getComputedStyle(el).paddingLeft) * 2 - w.reduce((a, b) => a + b, 0);
+        go = letters.map((_, i) => (free * i) / (letters.length - 1));
+      },
+      draw(y, vh) {
+        const p = calm ? 1 : ease(part(y, top - vh * 0.95, top + h - vh * 0.35));
+        letters.forEach((l, i) => (l.style.transform = `translate3d(${(go[i] * p).toFixed(1)}px,0,0)`));
+      },
+    };
+  }
+  // "MEANINGFUL." bends with the scroll speed.
+  function initBend() {
+    // The agents' typewriter re-renders the heading, so look the word up each time.
+    const host = $("[data-bend]") && $("[data-bend]").closest("section");
+    if (!host || calm) return null;
+    let seen = false, goal = 0, now = 0;
+    new IntersectionObserver(([e]) => (seen = e.isIntersecting)).observe(host);
+    return {
+      push(d) { if (seen) goal = clamp(d / 38, -1, 1); },
+      step() {
+        if (!goal && !now) return;
+        const letters = $$("[data-bend] i", host), mid = (letters.length - 1) / 2;
+        now += (goal - now) * 0.12; goal *= 0.86;
+        if (Math.abs(goal) < 0.002) goal = 0;
+        if (!goal && Math.abs(now) < 0.002) now = 0;
+        letters.forEach((l, i) => { const a = (i - mid) / mid; l.style.transform = now ? `translateY(${((1 - a * a) * now * 0.3).toFixed(3)}em) rotate(${(-a * now * 6).toFixed(2)}deg)` : ""; });
+      },
+    };
+  }
+  function initScenes() {
+    const spread = initSpread(), bend = initBend();
+    let lastY = -1, vh = window.innerHeight, dirty = true;
+    const measure = () => { vh = window.innerHeight; spread && spread.measure(); dirty = true; };
+    const tick = (t) => {
+      if (lenis) lenis.raf(t);
+      const y = window.scrollY;
+      if (dirty || y !== lastY) {
+        spread && spread.draw(y, vh);
+        if (bend && lastY >= 0) bend.push(y - lastY);
+        lastY = y; dirty = false;
+      }
+      bend && bend.step();
+      requestAnimationFrame(tick);
+    };
+    let timer;
+    const again = () => { clearTimeout(timer); timer = setTimeout(measure, 120); };
+    window.addEventListener("resize", again);
+    window.addEventListener("load", measure);
+    document.addEventListener("dbu:layout", again);
+    if (document.fonts) document.fonts.ready.then(measure);
+    if ("ResizeObserver" in window) new ResizeObserver(again).observe(document.body);
+    measure();
+    requestAnimationFrame(tick);
+  }
+
   /* ---------------- Boot ---------------- */
   renderProjects();
   $$(".film").forEach(initFilm);
   renderToolkit();
-  initCore();
+  initFilters();
+  initNav();
   initNavSpy();
-  initReveal();
+  initScenes();
   $$("dialog").forEach(wireDialog);
 
   document.addEventListener("click", (e) => {
